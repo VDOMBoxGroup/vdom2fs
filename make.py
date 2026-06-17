@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # encoding: utf-8
 
 
@@ -162,7 +162,7 @@ def copy_files(target, sources, config):
 
         # else split @path to parent path and file name
         else:
-            path, name = os.path.split(path.rstrip("\/"))
+            path, name = os.path.split(path.rstrip("/\\"))
             files = (name,)
 
         for name in files:
@@ -357,22 +357,23 @@ def copy_databases(config):
 
         for old_name in files:
 
-            raw_name = old_name.split("_", 1)
-            res_type = "sqlite"
-            res_guid = res_name = ""
+            raw_name = old_name.split("_", 2)
+            db_guid = db_name = db_type = ""
 
             try:
-                res_guid = str(UUID(raw_name[0])).lower()
+                db_guid = str(UUID(raw_name[0])).lower()
 
             except ValueError:
-                res_guid = gen_guid()
-                res_name = old_name.rsplit(".", 1)[0]
+                db_guid = gen_guid()
+                db_name = old_name.rsplit(".", 1)
+                db_name, db_type = db_name if len(db_name) == 2 else (db_name[0], "db")
 
             else:
-                res_name = raw_name[1].rsplit(".", 1)[0]
+                db_type = raw_name[1]
+                db_name = raw_name[2]
 
-            new_guid = GUIDS_TO_REPLACE[res_guid] = gen_guid()
-            new_name = "{}_{}.{}".format(new_guid, res_name, res_type)
+            new_guid = GUIDS_TO_REPLACE[db_guid] = gen_guid()
+            new_name = "{}_{}_{}".format(new_guid, db_type, db_name)
 
             old_path = os.path.join(target_path, old_name)
             new_path = os.path.join(target_path, new_name)
@@ -408,12 +409,12 @@ def copy_pages(config):
 
     new_pages = []
     for page in pages:
-        if isinstance(page, (str, unicode)):
+        if isinstance(page, str):
             _page = {
                 "path": normalize_path(page, config)
             }
 
-        if not _page["path"].rstrip("\/").lower().endswith("pages"):
+        if not _page["path"].rstrip("/\\").lower().endswith("pages"):
             new_pages.append(page)
         else:
             if isinstance(page, dict):
@@ -457,7 +458,7 @@ def copy_pages(config):
 
     for page in new_pages:
 
-        if isinstance(page, (str, unicode)):
+        if isinstance(page, str):
             page = {
                 "path": page
             }
@@ -470,7 +471,7 @@ def copy_pages(config):
 
         # if name not defined - got it from folder name
         if not page.get("name", ""):
-            page["name"] = os.path.split(page["path"].rstrip("\/"))[1]
+            page["name"] = os.path.split(page["path"].rstrip("/\\"))[1]
             page["rename"] = False
 
         copy_path = os.path.join(target_path, page["name"])
@@ -486,13 +487,13 @@ def copy_pages(config):
         shutil.copytree(page["path"], copy_path)
 
         info_path = os.path.join(copy_path, constants.INFO_FILE)
-        with fopen(info_path, "rb") as hdlr:
+        with fopen(info_path, "r") as hdlr:
             info = json_load(hdlr, critical=True)
 
         if page.get("rename", True):
             info["attrs"]["Name"] = page["name"]
 
-        with fopen(info_path, "wb") as hdlr:
+        with fopen(info_path, "w") as hdlr:
             json_dump(info, hdlr, critical=True)
 
         # if page not copied continue, else need to change all guids to new
@@ -529,7 +530,7 @@ def create_application_info_file(config):
     for key, value in app_info.items():
         info[key] = value
 
-    # Generate new GUID if it isn't exiisting
+    # Generate new GUID if it isn't existing
     if not info.get("ID", ""):
         info["ID"] = gen_guid()
 
@@ -538,7 +539,7 @@ def create_application_info_file(config):
 
     DEBUG("Writing application info to '%s'", path)
 
-    with fopen(path, "wb") as hdlr:
+    with fopen(path, "w") as hdlr:
         json_dump(info, hdlr)
 
     INFO("Application info successfully written to '%s'", path)
@@ -602,7 +603,7 @@ def main():
     """
     args_parser = argparse.ArgumentParser()
 
-    args_parser.add_argument("cfg", type=argparse.FileType("rb"),
+    args_parser.add_argument("cfg", type=argparse.FileType("r"),
                              help="configuration file")
 
     args_parser.add_argument("target", type=str,

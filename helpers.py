@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # encoding: utf-8
 
 import json
@@ -29,8 +29,8 @@ def setup_logging(log_level=logging.INFO, module_name=False):
     """Setup logging system
     """
 
-    msg = (u'{}%(levelname)-8s [%(asctime)s]  %(message)s').format(
-        u"%(filename)s:%(lineno)-5d # " if module_name else u"")
+    msg = ('{}%(levelname)-8s [%(asctime)s]  %(message)s').format(
+        "%(filename)s:%(lineno)-5d # " if module_name else "")
 
     logging.basicConfig(format=msg, level=log_level)
 
@@ -71,15 +71,15 @@ def script_exit():
 
 
 def check_python_version():
-    """Check Python version. If version < 2.7 then exit
+    """Check Python version. If version < 3.6 then exit
     """
-    if sys.version_info < (2, 7):
-        print "You need use python 2.7 or greater"
+    if sys.version_info < (3, 6):
+        print("You need to use python 3.6 or greater")
         sys.exit(1)
 
 
 def uuid():
-    """Generate  UUID in lower case
+    """Generate UUID in lower case
     """
     return str(uuid4()).lower()
 
@@ -147,7 +147,7 @@ def erase_dir(path):
 
 
 def find_unic_path(path):
-    """Find unic path
+    """Find unique path
     """
     i = 1
     while os.path.exists("{0}{1}".format(path, i)):
@@ -204,9 +204,9 @@ def create_folder(path, erase=False, quiet=False):
         answ = ''
 
         while not answ:
-            answ = raw_input(("Type (E) to erase existing folder, "
-                              "type (Q) to exit the script "
-                              "or enter new folder name: ")).lower()
+            answ = input(("Type (E) to erase existing folder, "
+                         "type (Q) to exit the script "
+                         "or enter new folder name: ")).lower()
 
             if answ == "e":
                 return create_folder(path, erase=True, quiet=quiet)
@@ -221,11 +221,11 @@ def create_folder(path, erase=False, quiet=False):
         return create_folder(find_unic_path(path), erase=erase, quiet=quiet)
 
 
-def read_file(path):
+def read_file(path, mode="r", encoding="utf-8"):
     """Read file
     """
     try:
-        with open_file(path) as handler:
+        with open_file(path, mode=mode, encoding=encoding) as handler:
             return handler.read()
 
     except Exception:
@@ -234,11 +234,15 @@ def read_file(path):
         emergency_exit()
 
 
-def open_file(path, mode="rb"):
+def open_file(path, mode="r", encoding="utf-8"):
     """Open file
     """
     try:
-        return open(path, mode)
+        # For binary mode, don't use encoding
+        if 'b' in mode:
+            return open(path, mode)
+        else:
+            return open(path, mode, encoding=encoding)
 
     except Exception:
         CRITICAL("Can't open file '%s'", path)

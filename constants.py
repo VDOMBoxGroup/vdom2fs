@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # encoding: utf-8
 import re
 
@@ -56,4 +56,3 @@ RESERVED_NAMES_REGEXP = re.compile(".*_source.js")
 EXTERNAL_SOURCE_TYPES = {
     'dd7a56de-7a14-4f0b-9370-c34d9aa5469b': "_source.js"
 }
-

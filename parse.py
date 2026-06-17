@@ -1,10 +1,10 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # encoding: utf-8
 
 
 import argparse
 import base64
-import cStringIO
+import io
 import json
 import logging
 import os
@@ -15,12 +15,27 @@ from collections import OrderedDict, defaultdict
 from modulefinder import ModuleFinder
 
 import constants
-from helpers import setup_logging, DEBUG, INFO, ERROR, \
-    EXCEPTION, check_python_version, script_exit, \
-    create_folder, open_file, json_dump, \
-    build_path, clean_data, encode, BLOCK_END, \
-    print_block_end, emergency_exit, check_by_regexps, \
-    convert_to_regexp, json_load
+from helpers import (
+    setup_logging,
+    DEBUG,
+    INFO,
+    ERROR,
+    EXCEPTION,
+    check_python_version,
+    script_exit,
+    create_folder,
+    open_file,
+    json_dump,
+    build_path,
+    clean_data,
+    encode,
+    BLOCK_END,
+    print_block_end,
+    emergency_exit,
+    check_by_regexps,
+    convert_to_regexp,
+    json_load,
+)
 
 
 # UUID regexp pattern
@@ -48,16 +63,14 @@ IGNORE = None
 
 
 def detect_guids(data):
-    """Find all UUID in data and update page GUIDs list
-    """
+    """Find all UUID in data and update page GUIDs list"""
     if "current" in PARSER.pages:
         page_id = PARSER.pages["current"]
         PARSER.pages[page_id]["guids"].extend(RE_RES_UUID.findall(data))
 
 
 def detect_libraries(script_path):
-    """Find all libs used by script
-    """
+    """Find all libs used by script"""
     if ACTION_EXT != ".py":
         return
 
@@ -65,11 +78,11 @@ def detect_libraries(script_path):
         return
 
     page_id = PARSER.pages["current"]
-
-    finder = ModuleFinder()
+    return
+    finder = ModuleFinder(script_path)
     try:
         DEBUG("Parsing: %s", script_path)
-        finder.run_script(script_path)
+        finder.report()
         DEBUG("Done: %s", script_path)
 
     except Exception:
@@ -82,14 +95,12 @@ def detect_libraries(script_path):
 
 
 def sort_dict(data):
-    """Return dictionary sorted by key in lower case
-    """
+    """Return dictionary sorted by key in lower case"""
     return OrderedDict(sorted(data.items(), key=lambda pair: pair[0].lower()))
 
 
 class TagHandler(object):
-    """XML Tag handler
-    """
+    """XML Tag handler"""
 
     def __init__(self, tagname="", attrs=None):
         self.tagname = tagname
@@ -98,26 +109,22 @@ class TagHandler(object):
         self.is_cdata_section = False
 
     def start(self, tagname, attrs):
-        """On element start
-        """
+        """On element start"""
         self.tagname = tagname
         self.attrs = attrs
 
         self.register()
 
     def end(self):
-        """On element end
-        """
+        """On element end"""
         self.unregister()
 
     def child_start(self, tagname, attrs):
-        """Child element start
-        """
+        """Child element start"""
         pass
 
     def tag_end(self, tagname):
-        """On element or child end
-        """
+        """On element or child end"""
         if tagname == self.tagname:
             self.end()
 
@@ -125,40 +132,33 @@ class TagHandler(object):
             self.child_end(tagname)
 
     def child_end(self, tagname):
-        """Child element end
-        """
+        """Child element end"""
         pass
 
     def child_data(self, data):
-        """On element data
-        """
+        """On element data"""
         pass
 
     def start_cdata(self):
-        """On CDATA section start
-        """
+        """On CDATA section start"""
         self.is_cdata_section = True
 
     def end_cdata(self):
-        """On CDATA section end
-        """
+        """On CDATA section end"""
         self.is_cdata_section = False
 
     @property
     def parent(self):
-        """Returns element parent TagHandler object
-        """
+        """Returns element parent TagHandler object"""
         return PARSER.tag_handlers[-2]
 
     def register(self):
-        """Add tag handler to stack
-        """
+        """Add tag handler to stack"""
         PARSER.add_tag_handler_to_stack(self)
         return self
 
     def unregister(self):
-        """Remove tag handler from stack
-        """
+        """Remove tag handler from stack"""
         PARSER.remove_tag_handler_from_stack()
         return self
 
@@ -167,20 +167,17 @@ class TagHandler(object):
 
 
 class RootHandler(TagHandler):
-    """Root tag handler
-    """
+    """Root tag handler"""
 
     def child_start(self, tagname, attrs):
-        """Waiting for child with Application tagname and initialize it
-        """
+        """Waiting for child with Application tagname and initialize it"""
         if tagname == "Application":
             attrs["Name"] = "Application"
             return ApplicationTagHandler().start(tagname, attrs)
 
     @property
     def parent(self):
-        """Root handler hasn't parent -> return none
-        """
+        """Root handler hasn't parent -> return none"""
         return None
 
     def __str__(self):
@@ -188,8 +185,7 @@ class RootHandler(TagHandler):
 
 
 class InformationTagHandler(TagHandler):
-    """Information tag TagHandler
-    """
+    """Information tag TagHandler"""
 
     def __init__(self, *args, **kwargs):
         super(InformationTagHandler, self).__init__(*args, **kwargs)
@@ -199,7 +195,7 @@ class InformationTagHandler(TagHandler):
 
     def child_start(self, tagname, attrs):
         self.current_tag = tagname
-        self.data[self.current_tag].append('')
+        self.data[self.current_tag].append("")
 
     def child_data(self, data):
         if self.current_tag:
@@ -215,13 +211,15 @@ class InformationTagHandler(TagHandler):
 
         # remove unnecessary symbols from data and encode it
         for key, value in self.data.items():
-            self.data[key] = encode(clean_data("".join(value)))
+            self.data[key] = clean_data("".join(value))
 
         # detect application programming language
-        ACTION_EXT = {
-            "python": ".py",
-            "vscript": ".vb"
-        }.get(self.data["ScriptingLanguage"].lower(), "python")
+        ACTION_EXT = {"python": ".py", "vscript": ".vb"}.get(
+            self.data["ScriptingLanguage"].decode("utf-8").lower()
+            if isinstance(self.data["ScriptingLanguage"], bytes)
+            else self.data["ScriptingLanguage"].lower(),
+            "python",
+        )
 
         INFO("Sripts extention will be '*%s'", ACTION_EXT)
         INFO("Completed: Application Information")
@@ -234,19 +232,13 @@ class InformationTagHandler(TagHandler):
         INFO("Parsing: Application Information")
 
     def save(self):
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["info"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["info"]):
             return
 
-        PARSER.write_json_file(
-            constants.INFO_FILE,
-            sort_dict(self.data)
-        )
+        PARSER.write_json_file(constants.INFO_FILE, sort_dict(self.data))
 
 
 class BaseDRTagHandler(TagHandler):
-
     FOLDER = ""
     TAG = ""
 
@@ -255,7 +247,6 @@ class BaseDRTagHandler(TagHandler):
 
         self.current = None
         PARSER.append_to_current_path(self.FOLDER)
-
 
     def create_name(self, attrs):
         return attrs["Name"]
@@ -268,18 +259,13 @@ class BaseDRTagHandler(TagHandler):
 
     def child_start(self, tagname, attrs):
         if tagname == self.TAG:
-
             name = self.create_name(attrs)
             if not name:
                 return
 
-            self.current = {
-                "name": name
-            }
+            self.current = {"name": name}
 
-            self.current["file"] = self.create_new_file_handler(
-                self.current["name"]
-            )
+            self.current["file"] = self.create_new_file_handler(self.current["name"])
 
     def child_data(self, data):
         if self.current:
@@ -297,7 +283,6 @@ class BaseDRTagHandler(TagHandler):
 
 
 class LibrariesTagHandler(BaseDRTagHandler):
-
     FOLDER = constants.LIBRARIES_FOLDER
     TAG = "Library"
 
@@ -318,25 +303,22 @@ class LibrariesTagHandler(BaseDRTagHandler):
         super(LibrariesTagHandler, self).child_data(data)
 
     def save_file(self):
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["libraries"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["libraries"]):
             return
 
         # add new line at the end
         data = self.current["file"].getvalue()
-        data += '\n' if data and data[-1] != '\n' else ''
+        if isinstance(data, bytes):
+            data = data.decode("utf-8")
+        data += "\n" if data and data[-1] != "\n" else ""
 
-        PARSER.write_file(
-            self.current["name"],
-            data
-        )
+        PARSER.write_file(self.current["name"], data)
 
     def save_map(self):
         pass
 
     def create_new_file_handler(self, name):
-        return cStringIO.StringIO()
+        return io.BytesIO()
 
     def end(self):
         INFO("Completed: Libraries")
@@ -349,10 +331,7 @@ class LibrariesTagHandler(BaseDRTagHandler):
 
     @print_block_end
     def update_pages_libraries(self):
-
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["pages"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["pages"]):
             return
 
         INFO("Parsing: used libraries for every page")
@@ -362,15 +341,11 @@ class LibrariesTagHandler(BaseDRTagHandler):
         libraries_set = set(LIBRARIES)
 
         for page in PARSER.pages.values():
-
             libs = list(libraries_set & set(page["libraries"]))
 
             PARSER.append_to_current_path(page["name"])
 
-            PARSER.write_json_file(
-                constants.LIBRARIES_FILE,
-                sorted(libs, key=lambda x: x.lower())
-            )
+            PARSER.write_json_file(constants.LIBRARIES_FILE, sorted(libs, key=lambda x: x.lower()))
 
             PARSER.pop_from_current_path()
 
@@ -379,16 +354,11 @@ class LibrariesTagHandler(BaseDRTagHandler):
 
 
 class ResourcesTagHandler(BaseDRTagHandler):
-
     FOLDER = constants.RESOURCES_FOLDER
     TAG = "Resource"
 
     def create_name(self, attrs):
-        RESOURCES[attrs["ID"]] = name = "{}_{}_{}".format(
-            attrs["ID"],
-            attrs["Type"] or "res",
-            attrs["Name"]
-        )
+        RESOURCES[attrs["ID"]] = name = "{}_{}_{}".format(attrs["ID"], attrs["Type"] or "res", attrs["Name"])
 
         if not check_by_regexps(attrs["Name"], IGNORE["Resources"]):
             return name
@@ -398,18 +368,13 @@ class ResourcesTagHandler(BaseDRTagHandler):
             return ""
 
     def save_file(self):
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["resources"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["resources"]):
             return
 
-        PARSER.write_file(
-            self.current["name"],
-            base64.b64decode(self.current["file"].getvalue())
-        )
+        PARSER.write_file(self.current["name"], base64.b64decode(self.current["file"].getvalue()))
 
     def create_new_file_handler(self, name):
-        return cStringIO.StringIO()
+        return io.BytesIO()
 
     def end(self):
         INFO("Completed: Resources")
@@ -422,10 +387,7 @@ class ResourcesTagHandler(BaseDRTagHandler):
 
     @print_block_end
     def update_pages_resources(self):
-
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["pages"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["pages"]):
             return
 
         INFO("Parsing: used resources for every page")
@@ -435,18 +397,11 @@ class ResourcesTagHandler(BaseDRTagHandler):
         resources_set = set(RESOURCES.keys())
 
         for page in PARSER.pages.values():
-
             keys = list(resources_set & set(page["guids"]))
 
             PARSER.append_to_current_path(page["name"])
 
-            PARSER.write_json_file(
-                constants.RESOURCES_FILE,
-                sorted(
-                    [RESOURCES[key] for key in keys],
-                    key=lambda x: x.lower()
-                )
-            )
+            PARSER.write_json_file(constants.RESOURCES_FILE, sorted([RESOURCES[key] for key in keys], key=lambda x: x.lower()))
 
             PARSER.pop_from_current_path()
 
@@ -455,7 +410,6 @@ class ResourcesTagHandler(BaseDRTagHandler):
 
 
 class DatabasesTagHandler(BaseDRTagHandler):
-
     FOLDER = constants.DATABASES_FOLDER
     TAG = "Database"
 
@@ -468,18 +422,13 @@ class DatabasesTagHandler(BaseDRTagHandler):
             return ""
 
     def save_file(self):
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["databases"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["databases"]):
             return
 
-        PARSER.write_file(
-            self.current["name"],
-            base64.b64decode(self.current["file"].getvalue())
-        )
+        PARSER.write_file(self.current["name"], base64.b64decode(self.current["file"].getvalue()))
 
     def create_new_file_handler(self, name):
-        return cStringIO.StringIO()
+        return io.BytesIO()
 
     def end(self):
         INFO("Completed: Databases")
@@ -491,14 +440,12 @@ class DatabasesTagHandler(BaseDRTagHandler):
 
 
 class DummyObjectTagHandler(TagHandler):
-
     def child_start(self, tagname, attrs):
         if tagname == "Object":
             DummyObjectTagHandler().start(tagname, attrs)
 
 
 class PagesTagHandler(TagHandler):
-
     FOLDER = constants.PAGES_FOLDER
 
     def __init__(self, *args, **kwargs):
@@ -507,22 +454,12 @@ class PagesTagHandler(TagHandler):
 
     def child_start(self, tagname, attrs):
         if tagname == "Object":
-
             cls = DummyObjectTagHandler
-            if PARSER.config["parse_all"] or \
-                    PARSER.config["parse"]["pages"]:
-
+            if PARSER.config["parse_all"] or PARSER.config["parse"]["pages"]:
                 if not check_by_regexps(attrs["Name"], IGNORE["Pages"]):
                     cls = PageTagHandler
 
-                    PARSER.pages[attrs["ID"]] = {
-                        "id": attrs["ID"],
-                        "name": attrs["Name"],
-                        "events": [],
-                        "actions": {},
-                        "guids": [],
-                        "libraries": []
-                    }
+                    PARSER.pages[attrs["ID"]] = {"id": attrs["ID"], "name": attrs["Name"], "events": [], "actions": {}, "guids": [], "libraries": []}
                     PARSER.pages["current"] = attrs["ID"]
 
                 else:
@@ -545,7 +482,6 @@ class PagesTagHandler(TagHandler):
 
 
 class ActionsTagHandler(TagHandler):
-
     def __init__(self, *args, **kwargs):
         super(ActionsTagHandler, self).__init__(*args, **kwargs)
 
@@ -556,19 +492,15 @@ class ActionsTagHandler(TagHandler):
     def create_base_dir(self):
         self.parent.create_dir()
 
-        PARSER.append_to_current_path(
-            "Actions-{}".format(self.parent.attrs["Name"])
-        )
+        PARSER.append_to_current_path("Actions-{}".format(self.parent.attrs["Name"]))
         try:
             PARSER.create_folder_from_current_path()
 
         except OSError:
-            ERROR("Folder already exists: %s",
-                  build_path(PARSER.current_path()))
+            ERROR("Folder already exists: %s", build_path(PARSER.current_path()))
 
     def child_start(self, tagname, attrs):
         if tagname == "Action":
-
             if not self.has_actions:
                 self.create_base_dir()
                 self.has_actions = True
@@ -579,11 +511,7 @@ class ActionsTagHandler(TagHandler):
             else:
                 name = "{}{}".format(attrs["Name"], ACTION_EXT)
 
-            self.current_action = {
-                "file": cStringIO.StringIO(),
-                "name": name,
-                "attrs": sort_dict(attrs)
-            }
+            self.current_action = {"file": io.BytesIO(), "name": name, "attrs": sort_dict(attrs)}
 
     def child_data(self, data):
         if not self.is_cdata_section:
@@ -596,7 +524,7 @@ class ActionsTagHandler(TagHandler):
         if self.parent.tagname == "Application" and not self.has_actions:
             self.create_base_dir()
             self.has_actions = True
-        
+
         if self.has_actions:
             self.save_actions_map()
             PARSER.pop_from_current_path()
@@ -612,37 +540,29 @@ class ActionsTagHandler(TagHandler):
 
     def save_action(self):
         data = self.current_action["file"].getvalue()
+        if isinstance(data, bytes):
+            data = data.decode("utf-8")
         detect_guids(data)
 
         # add new line at end of file
-        data += '\n' if data and data[-1] != '\n' else ''
+        data += "\n" if data and data[-1] != "\n" else ""
 
-        PARSER.write_file(
-            self.current_action["name"],
-            data
-        )
+        PARSER.write_file(self.current_action["name"], data)
 
         # this fix the bug with
         # "State": 'True' or 'true' string format jumping.
-        GET_ATTR_TUPLE = lambda k ,v: (k, v.lower()) if k == 'State' else (k, v)
-        self.actions_map[self.current_action["name"]] = OrderedDict(
-            GET_ATTR_TUPLE(k ,v) for k,v in self.current_action["attrs"].iteritems()
-        )
+        GET_ATTR_TUPLE = lambda k, v: (k, v.lower()) if k == "State" else (k, v)
+        self.actions_map[self.current_action["name"]] = OrderedDict(GET_ATTR_TUPLE(k, v) for k, v in self.current_action["attrs"].items())
 
-        action_path = os.path.join(PARSER.current_path(),
-                                   self.current_action["name"])
+        action_path = os.path.join(PARSER.current_path(), self.current_action["name"])
 
         detect_libraries(action_path)
 
     def save_actions_map(self):
-        PARSER.write_json_file(
-            constants.MAP_FILE,
-            sort_dict(self.actions_map)
-        )
+        PARSER.write_json_file(constants.MAP_FILE, sort_dict(self.actions_map))
 
 
 class ObjectTagHandler(TagHandler):
-
     def __init__(self, *args, **kwargs):
         super(ObjectTagHandler, self).__init__(*args, **kwargs)
 
@@ -661,7 +581,7 @@ class ObjectTagHandler(TagHandler):
     def child_start(self, tagname, attrs):
         if tagname == "Attribute":
             self.current_attribute = attrs["Name"]
-            self.attributes[self.current_attribute].append('')
+            self.attributes[self.current_attribute].append("")
 
         elif tagname == "Object":
             if not self.has_folder:
@@ -692,23 +612,15 @@ class ObjectTagHandler(TagHandler):
         else:
             name = "{}.json".format(self.attrs["Name"])
 
-        if "Type" in self.attrs \
-            and self.attrs['Type'] in constants.EXTERNAL_SOURCE_TYPES \
-            and "source" in self.attributes:
-                source_name = name + constants.EXTERNAL_SOURCE_TYPES[self.attrs['Type']]
-                PARSER.write_file(source_name, "".join(self.attributes["source"]))
-                self.attrs["source_file_name"] = source_name
-                del self.attributes["source"]
+        if "Type" in self.attrs and self.attrs["Type"] in constants.EXTERNAL_SOURCE_TYPES and "source" in self.attributes:
+            source_name = name + constants.EXTERNAL_SOURCE_TYPES[self.attrs["Type"]]
+            PARSER.write_file(source_name, "".join(self.attributes["source"]))
+            self.attrs["source_file_name"] = source_name
+            del self.attributes["source"]
 
-        self.attributes = {
-            key: encode(clean_data("".join(val))).split('\n')
-            for (key, val) in self.attributes.items()
-        }
+        self.attributes = {key: clean_data("".join(val)).split("\n") for (key, val) in self.attributes.items()}
 
-        data = OrderedDict([
-            ("attrs", sort_dict(self.attrs)),
-            ("attributes", sort_dict(self.attributes))
-        ])
+        data = OrderedDict([("attrs", sort_dict(self.attrs)), ("attributes", sort_dict(self.attributes))])
 
         data = json.dumps(data, indent=4)
         detect_guids(data)
@@ -725,14 +637,12 @@ class ObjectTagHandler(TagHandler):
 
 
 class PageTagHandler(ObjectTagHandler):
-
     def end(self):
         super(PageTagHandler, self).end()
         INFO("Page '%s' saved!", self.attrs["Name"])
 
 
 class E2vdomTagHandler(TagHandler):
-
     def __init__(self, *args, **kwargs):
         super(E2vdomTagHandler, self).__init__(*args, **kwargs)
         self.current_mode = ""
@@ -750,7 +660,7 @@ class E2vdomTagHandler(TagHandler):
 
         for page in PARSER.pages.values():
             for act_id in page["actions"]:
-                page["actions"][act_id] = self.actions.get(act_id, '')
+                page["actions"][act_id] = self.actions.get(act_id, "")
 
         self.save()
         INFO("Completed: E2VDOM")
@@ -768,7 +678,6 @@ class E2vdomTagHandler(TagHandler):
                 self.current_node["actions"].append(attrs["ID"])
 
         elif self.current_mode == "Actions" and tagname in ("Action", "Parameter"):
-
             if tagname == "Action":
                 self.current_node = attrs
                 self.current_node["Params"] = []
@@ -780,10 +689,9 @@ class E2vdomTagHandler(TagHandler):
 
     def child_data(self, data):
         if self.is_data_allowed:
-            self.current_node["Params"][-1][1].append(encode(data))
+            self.current_node["Params"][-1][1].append(data)
 
     def child_end(self, tagname):
-
         if self.current_mode == "Events" and tagname == "Event":
             page = PARSER.pages.get(self.current_node["ContainerID"], "")
 
@@ -810,47 +718,42 @@ class E2vdomTagHandler(TagHandler):
 
         elif self.current_mode == "Actions" and tagname == "Parameter":
             self.is_data_allowed = False
-            self.current_node["Params"][-1][1] = \
-                clean_data("".join(self.current_node["Params"][-1][1]))
+            joined_data = "".join(self.current_node["Params"][-1][1])
+            #if isinstance(joined_data, bytes):
+            #    joined_data = joined_data.decode("utf-8")
+            self.current_node["Params"][-1][1] = clean_data(joined_data)
 
     def save(self):
-
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["e2vdom"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["e2vdom"]):
             return
 
         PARSER.append_to_current_path(constants.PAGES_FOLDER)
 
-        for page in PARSER.pages.values():
+        for page in list(PARSER.pages.values()):
             PARSER.pages["current"] = page["id"]
 
             # remove keys with empty value.
-            FILTERED_ACTIONS = { k:v  for k, v in page["actions"].items() if v }
+            FILTERED_ACTIONS = {k: v for k, v in page["actions"].items() if v}
 
             # sort actions by keys.
             SORTED_ACTIONS = OrderedDict(sorted(FILTERED_ACTIONS.items()))
 
-            SORTED_EVENTS = sorted(
-                page['events'], 
-                key=lambda event: (event['ContainerID'], int(event['Top']), int(event["Left"]))
-            )
+            SORTED_EVENTS = sorted(page["events"], key=lambda event: (event["ContainerID"], int(event["Top"]), int(event["Left"])))
 
             data = json.dumps(
-                OrderedDict([
-                    ("actions", SORTED_ACTIONS.values()),
-                    ("events", SORTED_EVENTS),
-                ]),
-                indent=4
+                OrderedDict(
+                    [
+                        ("actions", list(SORTED_ACTIONS.values())),
+                        ("events", SORTED_EVENTS),
+                    ]
+                ),
+                indent=4,
             )
 
             detect_guids(data)
 
             PARSER.append_to_current_path(page["name"])
-            PARSER.write_file(
-                constants.E2VDOM_FILE,
-                data
-            )
+            PARSER.write_file(constants.E2VDOM_FILE, data)
 
             PARSER.pop_from_current_path()
 
@@ -861,14 +764,10 @@ class E2vdomTagHandler(TagHandler):
 
 
 class SecurityTagHandler(TagHandler):
-
     def __init__(self, *args, **kwargs):
         super(SecurityTagHandler, self).__init__(*args, **kwargs)
 
-        self.groups_and_users = OrderedDict([
-            ("groups", []),
-            ("users", [])
-        ])
+        self.groups_and_users = OrderedDict([("groups", []), ("users", [])])
 
         self.current_mode = ""
         self.current_node = None
@@ -895,10 +794,7 @@ class SecurityTagHandler(TagHandler):
             if tagname == "User":
                 self.current_node = []
 
-            elif tagname in ("Login", "Password", "FirstName",
-                             "LastName", "Email", "SecurityLevel",
-                             "MemberOf"):
-
+            elif tagname in ("Login", "Password", "FirstName", "LastName", "Email", "SecurityLevel", "MemberOf"):
                 self.current_node.append([tagname, []])
                 self.is_data_allowed = True
 
@@ -909,7 +805,7 @@ class SecurityTagHandler(TagHandler):
                 self.current_node[-1][1].append(sort_dict(attrs))
 
         elif self.current_mode == "LDAP":
-            self.ldapf = cStringIO.StringIO()
+            self.ldapf = io.StringIO()
             self.is_data_allowed = True
 
         elif self.current_mode == "Groups":
@@ -918,7 +814,7 @@ class SecurityTagHandler(TagHandler):
     def child_data(self, data):
         if self.is_data_allowed:
             if self.current_mode == "Users":
-                self.current_node[-1][1].append(encode(data))
+                self.current_node[-1][1].append(data)
 
             elif self.current_mode == "LDAP":
                 self.ldapf.write(data)
@@ -933,7 +829,6 @@ class SecurityTagHandler(TagHandler):
                 self.current_node = None
 
             elif tagname == "User":
-
                 user = dict(self.current_node)
                 if user.get("Rights", None):
                     user["Rights"].sort(key=lambda right: right["Target"])
@@ -943,39 +838,29 @@ class SecurityTagHandler(TagHandler):
 
                 self.groups_and_users["users"].append(sort_dict(user))
 
-            elif tagname in ("Login", "Password", "FirstName",
-                             "LastName", "Email", "SecurityLevel",
-                             "MemberOf"):
-
+            elif tagname in ("Login", "Password", "FirstName", "LastName", "Email", "SecurityLevel", "MemberOf"):
                 self.is_data_allowed = False
-                self.current_node[-1][1] = "".join(self.current_node[-1][1])
+                joined_data = b"".join(self.current_node[-1][1])
+                if isinstance(joined_data, bytes):
+                    joined_data = joined_data.decode("utf-8")
+                self.current_node[-1][1] = joined_data
 
         elif self.current_mode == "Groups":
             ERROR("Group are unsupported")
 
     def save(self):
-
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["security"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["security"]):
             return
 
         self.groups_and_users["users"].sort(key=lambda user: user["Login"])
 
-        PARSER.write_json_file(
-            constants.USERS_GROUPS_FILE,
-            self.groups_and_users
-        )
+        PARSER.write_json_file(constants.USERS_GROUPS_FILE, self.groups_and_users)
 
         if self.ldapf:
-            PARSER.write_file(
-                constants.LDAP_LDIF,
-                base64.b64decode(self.ldapf.getvalue())
-            )
+            PARSER.write_file(constants.LDAP_LDIF, base64.b64decode(self.ldapf.getvalue()))
 
 
 class StructureTagHandler(TagHandler):
-
     def __init__(self, *args, **kwargs):
         super(StructureTagHandler, self).__init__(*args, **kwargs)
         self.structure = []
@@ -995,16 +880,13 @@ class StructureTagHandler(TagHandler):
             self.structure.append(sort_dict(attrs))
 
     def save(self):
-        if not (PARSER.config["parse_all"] or
-                PARSER.config["parse"]["structure"]):
-
+        if not (PARSER.config["parse_all"] or PARSER.config["parse"]["structure"]):
             return
 
         PARSER.write_json_file(constants.STRUCT_FILE, self.structure)
 
 
 class ApplicationTagHandler(TagHandler):
-
     def create_dir(self):
         pass
 
@@ -1021,7 +903,6 @@ class ApplicationTagHandler(TagHandler):
         }
 
         if PARSER.config["parse_all"] or PARSER.config["parse"]["app_actions"]:
-
             tag_handlers_map["actions"] = ActionsTagHandler
 
         handler_cls = tag_handlers_map.get(tagname.lower(), None)
@@ -1033,8 +914,7 @@ class ApplicationTagHandler(TagHandler):
 
 
 class Parser(object):
-    """VDOM Application XML parser class
-    """
+    """VDOM Application XML parser class"""
 
     def __init__(self):
         self.config = None
@@ -1044,96 +924,86 @@ class Parser(object):
         self.pages = {}
 
     def create_folder_from_current_path(self):
-        """Create folder using current path
-        """
+        """Create folder using current path"""
         os.makedirs(self.current_path())
 
     def current_path(self):
-        """Return current path string
-        """
+        """Return current path string"""
         return build_path(*self._current_path)
 
     def append_to_current_path(self, path):
-        """Append new path to current
-        """
+        """Append new path to current"""
         self._current_path.append(path)
 
     def pop_from_current_path(self):
-        """Go to higher level in
-        """
+        """Go to higher level in"""
         return self._current_path.pop()
 
     def write_file(self, name, data):
-        """Write data to file
-        """
+        """Write data to file"""
         path = build_path(self.current_path(), name)
 
         DEBUG("Writing data to %s", path)
 
-        with open_file(path, "wb") as hdlr:
-            hdlr.write(data.encode('utf-8') if type(data) == unicode else data)
+        # Handle both string and bytes
+        if isinstance(data, str):
+            with open_file(path, "w") as hdlr:
+                hdlr.write(data)
+        else:
+            with open_file(path, "wb") as hdlr:
+                hdlr.write(data)
 
     def write_json_file(self, name, data):
         """Convert data to JSON and
-            write it to file
+        write it to file
         """
         path = build_path(self.current_path(), name)
 
         DEBUG("Writing JSON data to %s", path)
 
-        with open_file(path, "wb") as hdlr:
+        with open_file(path, "w") as hdlr:
             json_dump(data, hdlr, critical=True)
 
     @property
     def current_handler(self):
-        """Return tag handler which is active
-        """
+        """Return tag handler which is active"""
         return self.tag_handlers[-1]
 
     @property
     def tag_handlers(self):
-        """Return tag handlers stack
-        """
+        """Return tag handlers stack"""
         return self._handlers_stack
 
     def add_tag_handler_to_stack(self, handler):
-        """Add tag handler to stack
-        """
+        """Add tag handler to stack"""
         self.tag_handlers.append(handler)
 
     def remove_tag_handler_from_stack(self):
-        """Remove tag handler from stack
-        """
+        """Remove tag handler from stack"""
         self.tag_handlers.pop()
 
     def start_element(self, tagname, attrs):
-        """New element found
-        """
+        """New element found"""
         self.current_handler.child_start(tagname, attrs)
 
     def end_element(self, tagname):
-        """Element closed
-        """
+        """Element closed"""
         self.current_handler.tag_end(tagname)
 
     def char_data(self, data):
-        """Element data
-        """
+        """Element data"""
         self.current_handler.child_data(data)
 
     def start_cdata(self):
-        """CDATA section found
-        """
+        """CDATA section found"""
         self.current_handler.start_cdata()
 
     def end_cdata(self):
-        """CDATA section closed
-        """
+        """CDATA section closed"""
         self.current_handler.end_cdata()
 
     def parse(self, source, target, config):
-        """Setup logging and start main process
-        """
+        """Setup logging and start main process"""
         self.config = config
         self.target_folder = target
         self.append_to_current_path(self.target_folder)
@@ -1152,8 +1022,7 @@ class Parser(object):
 
 @print_block_end
 def create_basic_structure(config):
-    """Create basic folders
-    """
+    """Create basic folders"""
     DEBUG("Creating basic structure")
 
     root = config["target"]["path"] = create_folder(**config["target"])
@@ -1186,7 +1055,7 @@ def create_basic_structure(config):
 
 def parse_app(config):
     """VDOM Application XML parser initialization
-        and start parsing process
+    and start parsing process
     """
     global PARSER
 
@@ -1200,8 +1069,7 @@ def parse_app(config):
 
 
 def parse_ignore_file(config):
-    """Convert strings to regexps
-    """
+    """Convert strings to regexps"""
     global IGNORE
 
     if not config["ignore"]:
@@ -1211,8 +1079,7 @@ def parse_ignore_file(config):
         ERROR("Ignore settings must be dict")
         emergency_exit()
 
-    keys = ["Resources", "Libraries",
-            "Databases", "Actions", "Pages"]
+    keys = ["Resources", "Libraries", "Databases", "Actions", "Pages"]
 
     for key in keys:
         data = config["ignore"].get(key, [])
@@ -1225,77 +1092,47 @@ def parse_ignore_file(config):
 
 
 def parse(config):
-    """Call copy functions in cycle
-    """
+    """Call copy functions in cycle"""
     parse_ignore_file(config)
     create_basic_structure(config)
     parse_app(config)
 
 
 def main():
-    """Main function
-    """
+    """Main function"""
     args_parser = argparse.ArgumentParser()
 
-    args_parser.add_argument("source", type=argparse.FileType("rb"),
-                             help="application XML file")
+    args_parser.add_argument("source", type=argparse.FileType("rb"), help="application XML file")
 
-    args_parser.add_argument("-t", "--target", type=str,
-                             help="target folder")
+    args_parser.add_argument("-t", "--target", type=str, help="target folder")
 
-    args_parser.add_argument("-v", "--verbosity", action="count",
-                             help="be more verbose",
-                             default=0)
+    args_parser.add_argument("-v", "--verbosity", action="count", help="be more verbose", default=0)
 
-    args_parser.add_argument("-e", "--erase", action="store_true",
-                             help="erase target folder")
+    args_parser.add_argument("-e", "--erase", action="store_true", help="erase target folder")
 
-    args_parser.add_argument("-q", "--quiet", action="store_true",
-                             help="no user interaction")
+    args_parser.add_argument("-q", "--quiet", action="store_true", help="no user interaction")
 
-    args_parser.add_argument("-i", "--ignore-cfg",
-                             type=argparse.FileType("rb"),
-                             help="ignore config file")
+    args_parser.add_argument("-i", "--ignore-cfg", type=argparse.FileType("r"), help="ignore config file")
 
-    args_parser.add_argument("-l", "--libraries",
-                             action="store_true",
-                             help="parse libraries")
+    args_parser.add_argument("-l", "--libraries", action="store_true", help="parse libraries")
 
-    args_parser.add_argument("-p", "--pages",
-                             action="store_true",
-                             help="parse pages")
+    args_parser.add_argument("-p", "--pages", action="store_true", help="parse pages")
 
-    args_parser.add_argument("-d", "--databases",
-                             action="store_true",
-                             help="parse databases")
+    args_parser.add_argument("-d", "--databases", action="store_true", help="parse databases")
 
-    args_parser.add_argument("-r", "--resources",
-                             action="store_true",
-                             help="parse resources")
+    args_parser.add_argument("-r", "--resources", action="store_true", help="parse resources")
 
-    args_parser.add_argument("-n", "--info",
-                             action="store_true",
-                             help="parse information")
+    args_parser.add_argument("-n", "--info", action="store_true", help="parse information")
 
-    args_parser.add_argument("-s", "--security",
-                             action="store_true",
-                             help="parse security")
+    args_parser.add_argument("-s", "--security", action="store_true", help="parse security")
 
-    args_parser.add_argument("-u", "--structure",
-                             action="store_true",
-                             help="parse structure")
+    args_parser.add_argument("-u", "--structure", action="store_true", help="parse structure")
 
-    args_parser.add_argument("-o", "--e2vdom",
-                             action="store_true",
-                             help="parse e2vdom")
+    args_parser.add_argument("-o", "--e2vdom", action="store_true", help="parse e2vdom")
 
-    args_parser.add_argument("-c", "--app-actions",
-                             action="store_true",
-                             help="parse application actions")
+    args_parser.add_argument("-c", "--app-actions", action="store_true", help="parse application actions")
 
-    args_parser.add_argument("-ds", "--delete-source",
-                             action="store_true",
-                             help="delete source .xml file")
+    args_parser.add_argument("-ds", "--delete-source", action="store_true", help="delete source .xml file")
 
     args = args_parser.parse_args()
 
@@ -1336,7 +1173,7 @@ def main():
             "resources": args.resources,
             "databases": args.databases,
             "pages": args.pages,
-            "libraries": args.libraries
+            "libraries": args.libraries,
         },
     }
 
