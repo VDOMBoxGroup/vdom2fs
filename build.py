@@ -591,9 +591,8 @@ def build(config):
     write_pages(config)
     write_e2vdom(config)
     write_libraries(config)
-    # write_structure(config)
+    write_structure(config)
 
-    OUTPUT_IO.write("""  <Structure/>\n""")
     OUTPUT_IO.write("""  <Backupfiles/>\n""")
 
     write_resources(config)

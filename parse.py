@@ -318,7 +318,7 @@ class LibrariesTagHandler(BaseDRTagHandler):
         pass
 
     def create_new_file_handler(self, name):
-        return io.BytesIO()
+        return io.StringIO()
 
     def end(self):
         INFO("Completed: Libraries")
@@ -374,7 +374,7 @@ class ResourcesTagHandler(BaseDRTagHandler):
         PARSER.write_file(self.current["name"], base64.b64decode(self.current["file"].getvalue()))
 
     def create_new_file_handler(self, name):
-        return io.BytesIO()
+        return io.StringIO()
 
     def end(self):
         INFO("Completed: Resources")
@@ -428,7 +428,7 @@ class DatabasesTagHandler(BaseDRTagHandler):
         PARSER.write_file(self.current["name"], base64.b64decode(self.current["file"].getvalue()))
 
     def create_new_file_handler(self, name):
-        return io.BytesIO()
+        return io.StringIO()
 
     def end(self):
         INFO("Completed: Databases")
@@ -511,7 +511,7 @@ class ActionsTagHandler(TagHandler):
             else:
                 name = "{}{}".format(attrs["Name"], ACTION_EXT)
 
-            self.current_action = {"file": io.BytesIO(), "name": name, "attrs": sort_dict(attrs)}
+            self.current_action = {"file": io.StringIO(), "name": name, "attrs": sort_dict(attrs)}
 
     def child_data(self, data):
         if not self.is_cdata_section:
@@ -872,7 +872,7 @@ class StructureTagHandler(TagHandler):
     @print_block_end
     def end(self):
         super(StructureTagHandler, self).end()
-        # self.save()
+        self.save()
         INFO("Completed: Structure")
 
     def child_start(self, tagname, attrs):
