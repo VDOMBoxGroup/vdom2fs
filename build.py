@@ -34,18 +34,17 @@ def cdata(data, force=False):
         return data
 
     if force or check_data(data):
-        if isinstance(data, str):
-            data = data.decode('utf8')
+        # py3: str is already text. Decoding it raised AttributeError, and
+        # encoding the result gave bytes that the format string below turned
+        # into "b'<![CDATA[...'" inside the XML. Text all the way through.
+        return "<![CDATA[{}]]>".format(data.replace("]]>", "]]]]><![CDATA[>"))
 
-        res = u"<![CDATA[{}]]>".format(data.replace("]]>", "]]]]><![CDATA[>"))
-        return res.encode('utf8')
-        
     return data
 
 
 def write_xml(tagname, attrs=None, data=None, close=False, indent=0, force_cdata=False, closing=False):
-    if isinstance(data, unicode):
-        data = data.encode('utf8')
+    # py3: `unicode` is gone, the handle is text, and everything arriving here
+    # is str already - so there is nothing left to convert.
 
     OUTPUT_IO.write("{indent}<{closing}{tagname}{attrs}{close}>{data}{closetag}{newline}".format(
         indent=" "*indent,
@@ -227,12 +226,14 @@ def write_resources(config):
         }
 
         DEBUG("Open file: %s", res_path)
-        with open_file(res_path) as res_f:
+        # binary: a resource is a PNG as often as it is an SVG
+        with open_file(res_path, "rb") as res_f:
             write_xml(
                 tagname="Resource",
                 attrs=attrs,
                 indent=4,
-                data=base64.b64encode(res_f.read()),
+                # b64encode answers bytes; the XML is written as text
+                data=base64.b64encode(res_f.read()).decode("ascii"),
                 close=True
             )
 
@@ -277,12 +278,12 @@ def write_databases(config):
         }
 
         DEBUG("Open file: %s", db_path)
-        with open_file(db_path) as db_f:
+        with open_file(db_path, "rb") as db_f:
             write_xml(
                 tagname="Database",
                 attrs=attrs,
                 indent=4,
-                data=base64.b64encode(db_f.read()),
+                data=base64.b64encode(db_f.read()).decode("ascii"),
                 close=True
             )
 
@@ -375,11 +376,11 @@ def write_security(config):
 
     ldap_path = os.path.join(security_path, constants.LDAP_LDIF)
     if os.path.exists(ldap_path):
-        with open_file(ldap_path) as ldap_file:
+        with open_file(ldap_path, "rb") as ldap_file:
             write_xml(
                 "LDAP",
                 indent=4,
-                data=base64.b64encode(ldap_file.read()),
+                data=base64.b64encode(ldap_file.read()).decode("ascii"),
                 close=True
             )
 
@@ -448,8 +449,11 @@ def walk(path, name, indent):
     if os.path.exists(childs_order_path):
         with open(childs_order_path) as f:
             names = json_load(f, default=[], critical=False)
-            names = map(lambda s: s.lower(), names)
-            childs_order = dict(zip(names, xrange(len(names))))
+            # py3: map is lazy, so len() on it raised and the child order
+            # was lost - the objects would have come back in whatever order
+            # the filesystem listed them.
+            names = [s.lower() for s in names]
+            childs_order = dict(zip(names, range(len(names))))
     else:
         childs_order = {}
 
@@ -533,7 +537,8 @@ def write_object(path, name, indent):
             source_file_name = obj_json["attrs"]["source_file_name"]
             del obj_json["attrs"]["source_file_name"]
             with open_file(os.path.join(path, source_file_name)) as source_file:
-                obj_json["attributes"]["source"] = clean_data(source_file.read()).decode('utf-8')
+                # read as text now, so there is nothing left to decode
+                obj_json["attributes"]["source"] = clean_data(source_file.read())
 
     write_xml("Object", attrs=obj_json["attrs"], indent=indent)
     write_xml("Actions", indent=indent+2, data="", close=True)
@@ -567,7 +572,15 @@ def build(config):
         ERROR("Can't find %s", config["source"])
         return
 
-    OUTPUT_IO = open_file(config["target"]["path"], "wb")
+    # py3: everything written to this handle is str - the tags are formatted
+    # here and the payloads arrive already decoded - so the file is opened as
+    # text. In binary mode the first write raised "a bytes-like object is
+    # required", and the XML was never produced at all.
+    #
+    # newline="" so the line feeds written here stay line feeds on Windows: the
+    # runtime reads the file as it is, and a CRLF inside a CDATA section is a
+    # carriage return inside somebody's source.
+    OUTPUT_IO = open(config["target"]["path"], "w", encoding="utf-8", newline="")
     OUTPUT_IO.write(
         """<?xml version="1.0" encoding="utf-8"?>\n"""
         """<Application>\n"""

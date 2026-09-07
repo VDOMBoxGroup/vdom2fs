@@ -261,11 +261,23 @@ def clean_data(data, strip=True):
 
 
 def encode(data, encoding="utf-8"):
-    return data.encode(encoding)
+    """The application's own text type.
+
+    In Python 2 that was str, so this encoded. In Python 3 the parser hands back
+    str already and everything downstream wants str - the StringIO buffers, the
+    JSON files, the XML written as text. Encoding here produced bytes, and the
+    first clean_data() on them raised "a bytes-like object is required".
+    Text in, text out; bytes are decoded rather than passed through.
+    """
+    if isinstance(data, bytes):
+        return data.decode(encoding)
+    return data
 
 
 def decode(data, encoding="utf-8"):
-    return data.decode(encoding)
+    if isinstance(data, bytes):
+        return data.decode(encoding)
+    return data
 
 
 def convert_to_regexp(patterns):
